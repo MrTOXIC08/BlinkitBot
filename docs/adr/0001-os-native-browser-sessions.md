@@ -1,0 +1,3 @@
+# OS-native browser sessions per host
+
+BlinkitBot runs on both macOS and Linux targets (Termux `proot-distro` Ubuntu or Docker), where Chromium encrypts its cookie database with host-OS keys (e.g., macOS Keychain) that cannot be decrypted on another OS. We decided each host must authenticate its own local persistent browser profile natively rather than copying `.blinkit-profile/` across machines or exporting plaintext `storageState` files. This avoids silently broken sessions on cross-OS copy and keeps Blinkit auth cookies out of unencrypted transfer files, at the cost of performing a one-time Blinkit OTP login on each host where the bot runs.

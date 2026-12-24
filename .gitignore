@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+config.json
+.blinkit-profile/
+data/
+debug/
+*.log
+.DS_Store

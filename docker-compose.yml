@@ -1,0 +1,12 @@
+services:
+  blinkitbot:
+    build: .
+    container_name: blinkitbot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./config.json:/app/config.json:ro
+      - ./data:/app/data
+      - ./.blinkit-profile-linux:/app/.blinkit-profile
+    shm_size: "1gb"

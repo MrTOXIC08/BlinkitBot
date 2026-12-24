@@ -1,0 +1,148 @@
+{
+  "polling": {
+    "intervalSeconds": 45,
+    "jitterSeconds": 20,
+    "locationDelaySeconds": 5,
+    "headless": false
+  },
+  "browser": {
+    "profileDir": ".blinkit-profile",
+    "executablePath": null
+  },
+  "locations": [
+    {
+      "name": "Home",
+      "addressMatch": "Home",
+      "searchQuery": "",
+      "verifyText": "Indiranagar",
+      "enabled": true,
+      "autoCart": true
+    },
+    {
+      "name": "Office",
+      "addressMatch": "Work",
+      "searchQuery": "",
+      "verifyText": "Koramangala",
+      "enabled": false,
+      "autoCart": false
+    }
+  ],
+  "search": {
+    "queries": ["hot wheels"],
+    "pinnedListings": [
+      {
+        "label": "Example Grail Car",
+        "url": "https://blinkit.com/prn/hot-wheels-example/prid/123456",
+        "priority": "GRAIL",
+        "maxPriceInr": 599,
+        "maxQty": 1,
+        "fastBuy": false,
+        "enabled": false
+      }
+    ]
+  },
+  "filter": {
+    "includePremiums": true,
+    "minPriceInr": 100,
+    "maxPriceInr": 599,
+    "premiumPriceThresholdInr": 250,
+    "mustIncludeBrand": ["hot wheels"],
+    "premiumKeywords": [
+      "premium",
+      "car culture",
+      "pop culture",
+      "boulevard",
+      "fast & furious premium",
+      "real riders",
+      "retro entertainment"
+    ],
+    "excludeKeywords": [
+      "assorted",
+      "color may vary",
+      "colour may vary",
+      "design may vary",
+      "styles may vary",
+      "random",
+      "mystery",
+      "5-pack",
+      "5 pack",
+      "3-pack",
+      "3 pack",
+      "2-pack",
+      "2 pack",
+      "10-pack",
+      "20-pack",
+      "multipack",
+      "gift pack",
+      "monster truck",
+      "track",
+      "playset",
+      "launcher",
+      "booster",
+      "skate",
+      "pull-back",
+      "pull back",
+      "color shifter",
+      "colour shifter",
+      "team transport",
+      "mario kart",
+      "remote control",
+      "rc car"
+    ],
+    "grailKeywords": [
+      "ferrari",
+      "super treasure hunt",
+      "sth",
+      "skyline r34",
+      "gt3 rs",
+      "f40"
+    ],
+    "wishlistKeywords": [
+      "porsche",
+      "skyline",
+      "gt-r",
+      "gtr",
+      "supra",
+      "lamborghini",
+      "bugatti",
+      "mclaren",
+      "pagani",
+      "koenigsegg",
+      "rx-7",
+      "civic",
+      "nsx",
+      "formula 1",
+      "f1",
+      "treasure hunt"
+    ]
+  },
+  "notifications": {
+    "minPriority": "STANDARD",
+    "renotifyCooldownMinutes": 30,
+    "includeProductImage": true,
+    "enableTelegramCommands": true,
+    "grailCall": {
+      "enabled": true,
+      "lang": "en-GB-Standard-B",
+      "repeat": 2,
+      "cooldownMinutes": 10
+    }
+  },
+  "autoCart": {
+    "enabled": true,
+    "dryRun": true,
+    "minPriority": "WISHLIST",
+    "maxQtyPerItem": 1,
+    "maxItemsPerCart": 3,
+    "maxCartBudgetInr": 1200,
+    "maxSpendPerDayInr": 2400,
+    "openCheckoutOnAdd": true,
+    "pauseAfterCart": true,
+    "fastBuy": {
+      "enabled": true,
+      "paymentMode": "pause_at_payment",
+      "maxOrdersPerDay": 2,
+      "maxCheckoutFeesInr": 100
+    }
+  }
+}
