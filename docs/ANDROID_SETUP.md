@@ -19,7 +19,7 @@ Chromium encrypts its cookie database using the host operating system's keystore
 ## Prerequisites
 
 - A spare Android phone (Android 9+ recommended, **3 GB+ RAM** for Chromium) plugged into power on Wi-Fi.
-- Your **Telegram Bot Token** (`@BotFather`), **Telegram Chat ID** (`@userinfobot`), and optional **CallMeBot** username (`@CallMeBot_txtbot`).
+- Your **Telegram Bot Token** (`@BotFather`), **Telegram Chat ID** (`@userinfobot`), and optional **CallMeBot** username (`@CallMeBot_API`).
 - Access to this private GitHub repository (via a GitHub Personal Access Token or SSH key).
 
 ---

@@ -180,6 +180,23 @@ describe('CallMeBotClient', () => {
     const res = await client.placeCall('Grail alert');
     expect(res.ok).toBe(false);
     expect(res.status).toBe(429);
+
+    // CallMeBot often returns HTTP 200 with an HTML error body when unauthorized or blocked by privacy settings
+    const http200ErrorFetch = vi.fn(
+      async () =>
+        new Response('<p>ERROR: User not authorized. Please authorize @CallMeBot_txtbot first.</p>', {
+          status: 200,
+        })
+    );
+    const client2 = new CallMeBotClient({
+      user: '@collector',
+      lang: 'en-GB-Standard-B',
+      repeat: 2,
+      fetchImpl: http200ErrorFetch as unknown as typeof fetch,
+    });
+    const res2 = await client2.placeCall('Grail alert');
+    expect(res2.ok).toBe(false);
+    expect(res2.error).toContain('not authorized');
   });
 });
 

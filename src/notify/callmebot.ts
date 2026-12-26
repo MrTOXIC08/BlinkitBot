@@ -13,7 +13,33 @@ export interface CallMeBotParams {
 export interface CallMeBotResult {
   ok: boolean;
   status?: number;
+  details?: string;
   error?: string;
+}
+
+export function stripHtmlTags(raw: string): string {
+  return raw
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isCallMeBotErrorBody(plainText: string): boolean {
+  const lower = plainText.toLowerCase();
+  return (
+    /\berror\b/.test(lower) ||
+    lower.includes('not authorized') ||
+    lower.includes('not allowed') ||
+    lower.includes('cannot call') ||
+    lower.includes('privacy') ||
+    lower.includes('invalid user') ||
+    lower.includes('user not found') ||
+    lower.includes('rate limit') ||
+    lower.includes('too many') ||
+    lower.includes('please authorize')
+  );
 }
 
 export function truncateTtsText(text: string, maxLen = CALLMEBOT_MAX_TEXT_LENGTH): string {
@@ -71,22 +97,40 @@ export class CallMeBotClient {
     try {
       const response = await this.fetchImpl(url, {
         method: 'GET',
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(20_000),
       });
+      const rawBody = await response.text().catch(() => '');
+      const plainBody = stripHtmlTags(rawBody).slice(0, 300);
+
       if (!response.ok) {
-        const body = await response.text().catch(() => '');
         logger.warn('CallMeBot request returned non-OK status', {
           status: response.status,
-          body: body.slice(0, 200),
+          body: plainBody,
         });
         return {
           ok: false,
           status: response.status,
-          error: `HTTP ${response.status}`,
+          details: plainBody,
+          error: plainBody || `HTTP ${response.status}`,
         };
       }
-      logger.info('CallMeBot Telegram voice call initiated');
-      return { ok: true, status: response.status };
+
+      if (plainBody && isCallMeBotErrorBody(plainBody)) {
+        logger.warn('CallMeBot rejected call inside HTTP 200 response', {
+          body: plainBody,
+        });
+        return {
+          ok: false,
+          status: response.status,
+          details: plainBody,
+          error: plainBody,
+        };
+      }
+
+      logger.info('CallMeBot Telegram voice call initiated', {
+        response: plainBody || '(empty response)',
+      });
+      return { ok: true, status: response.status, details: plainBody };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       logger.warn('CallMeBot Telegram voice call failed (non-fatal)', { error: message });

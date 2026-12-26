@@ -186,7 +186,7 @@ async function runTestNotify(args: string[]): Promise<void> {
   if (testCall) {
     if (!env.callMeBotUser) {
       console.error(
-        '❌ CALLMEBOT_TELEGRAM_USER is not set in .env. Message @CallMeBot_txtbot with /start and set CALLMEBOT_TELEGRAM_USER=@yourhandle.'
+        '❌ CALLMEBOT_TELEGRAM_USER is not set in .env. Message @CallMeBot_API with /start and set CALLMEBOT_TELEGRAM_USER=@yourhandle.'
       );
       process.exitCode = 1;
       return;
@@ -200,7 +200,7 @@ async function runTestNotify(args: string[]): Promise<void> {
       'Test Grail voice call from BlinkitBot! Your Telegram voice alerts are working.'
     );
     if (res.ok) {
-      console.log('✅ CallMeBot Telegram voice call initiated.');
+      console.log(`✅ CallMeBot Telegram voice call initiated.${res.details ? ` (${res.details})` : ''}`);
     } else {
       console.error(`❌ CallMeBot voice call failed: ${res.error}`);
       process.exitCode = 1;

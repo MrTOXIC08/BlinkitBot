@@ -61,9 +61,17 @@ async function resolveLocationsForTick(params: {
 
   // Personal grocery cart-wipe guard: if Blinkit's cart badge shows pre-existing items,
   // stay on the currently active Location instead of rotating to other dark stores.
-  if (!page.url().includes('blinkit.com')) {
+  // Ensure we're on the Blinkit homepage so both header location text and cart badge are visible.
+  let isHomePage = false;
+  try {
+    const parsed = new URL(page.url());
+    isHomePage = parsed.hostname.includes('blinkit.com') && parsed.pathname === '/';
+  } catch {
+    isHomePage = false;
+  }
+  if (!isHomePage) {
     await page.goto('https://blinkit.com/', { waitUntil: 'domcontentloaded' }).catch(() => undefined);
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(1800);
   }
 
   const cartCount = await readCartBadgeCount(page);

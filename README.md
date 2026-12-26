@@ -32,7 +32,7 @@ cp config.example.json config.json
 
 1. Message `@BotFather` on Telegram → `/newbot` → copy the token into `TELEGRAM_BOT_TOKEN` in `.env`.
 2. Message your new bot once, then message `@userinfobot` to get your numeric chat ID → put it into `TELEGRAM_CHAT_ID` in `.env`.
-3. *(Optional — Grail Voice Calls)* Message `@CallMeBot_txtbot` on Telegram with `/start` to authorize voice calls, then set `CALLMEBOT_TELEGRAM_USER=@your_telegram_username` in `.env`.
+3. *(Optional — Grail Voice Calls)* Message `@CallMeBot_API` on Telegram with `/start` (or authorize at https://api2.callmebot.com/txt/login.php) to authorize voice calls, ensure Telegram **Settings → Privacy and Security → Calls** allows CallMeBot, then set `CALLMEBOT_TELEGRAM_USER=@your_telegram_username` in `.env`.
 4. *(Tip for Android without CallMeBot)* You can also assign a custom alarm ringtone + Do Not Disturb override to your Telegram bot chat on Android.
 5. Verify credentials:
    ```bash
