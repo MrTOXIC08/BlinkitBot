@@ -118,7 +118,7 @@
   },
   "notifications": {
     "minPriority": "STANDARD",
-    "renotifyCooldownMinutes": 30,
+    "renotifyCooldownMinutes": 0,
     "includeProductImage": true,
     "enableTelegramCommands": true,
     "grailCall": {

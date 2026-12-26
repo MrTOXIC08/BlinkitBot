@@ -433,6 +433,7 @@ export class StateStore {
           lastStatus: status,
           missedScrapes: 0,
           lastSeenAt: nowIso,
+          lastNotifiedAt: entry.product.inStock ? nowIso : undefined,
         };
         if (entry.product.inStock && entry.classification.matched) {
           baselineInStock.push(entry);

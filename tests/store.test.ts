@@ -87,6 +87,8 @@ describe('StateStore — Baseline, Anti-Flap OOS, Cart Cycle, IST Daily Guardrai
     });
     expect(poll2.isBaseline).toBe(false);
     expect(poll2.stockDrops.map((d) => d.product.id)).toEqual(['3']);
+    // Existing baseline items must NOT fire immediate Poll #2 reminders even with renotifyCooldownMinutes > 0
+    expect(poll2.reminders).toHaveLength(0);
 
     // Poll #2 at Office: car #1 drops at Office independently of Home!
     const officePoll2 = store.reconcileLocationScrape({
