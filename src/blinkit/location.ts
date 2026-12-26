@@ -1,5 +1,6 @@
 import type { Locator, Page } from 'playwright';
 import type { LocationConfig, LocationSwitchResult } from '../types.js';
+import { detectChallenge } from '../browser/challengeDetector.js';
 import { parseCartCountText } from './parser.js';
 import { logger } from '../utils/logger.js';
 
@@ -209,8 +210,23 @@ export async function switchToLocation(
   }
 
   if (!isHomePage) {
-    await page.goto('https://blinkit.com/', { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(2500);
+    await page.goto('https://blinkit.com/', { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    // Wait up to 12s for Blinkit's SPA header to hydrate (spare Android ARM CPUs can be slow).
+    await page
+      .locator('[class*="LocationBar"], header div:has-text("Delivery in"), header button:has-text("Select Location"), header')
+      .first()
+      .waitFor({ state: 'visible', timeout: 12_000 })
+      .catch(() => undefined);
+    await page.waitForTimeout(1500);
+  }
+
+  const challenge = await detectChallenge(page);
+  if (challenge.blocked) {
+    return {
+      switched: false,
+      observedHeaderText: undefined,
+      reason: `Blocked before Location switch (${challenge.kind}): ${challenge.details}`,
+    };
   }
 
   const currentHeader = await readHeaderLocationText(page);
@@ -223,10 +239,14 @@ export async function switchToLocation(
 
   const modalOpened = await openLocationModal(page);
   if (!modalOpened) {
+    const title = await page.title().catch(() => '');
+    const snippet = await page
+      .evaluate(() => (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 180))
+      .catch(() => '');
     return {
       switched: false,
       observedHeaderText: currentHeader,
-      reason: 'Could not open Blinkit delivery location modal',
+      reason: `Could not open Blinkit delivery location modal (url="${page.url()}", title="${title}", body="${snippet}")`,
     };
   }
 

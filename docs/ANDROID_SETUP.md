@@ -77,35 +77,26 @@ bash scripts/termux-setup.sh
 `scripts/termux-setup.sh` automatically installs:
 - `proot-distro` **Ubuntu**
 - **Node.js 22+** inside Ubuntu
-- **System Chromium** (`/usr/bin/chromium` or `/usr/bin/chromium-browser`) inside Ubuntu
-
-*(Note the Chromium path printed at the end of the script—usually `/usr/bin/chromium` or `/usr/bin/chromium-browser`.)*
+- **Chromium shared libraries** inside Ubuntu (so Playwright's native Linux ARM64 Chromium runs cleanly without Ubuntu's Snap stub)
 
 ---
 
-## Step 4: Install Dependencies inside Ubuntu
+## Step 4: Install Dependencies & Native ARM64 Chromium inside Ubuntu
 
-Enter Ubuntu and clone/access the repo:
+Enter Ubuntu and clone the repo into Ubuntu's native filesystem (faster I/O than Android shared storage):
 
 ```bash
 proot-distro login ubuntu
-```
-
-Inside Ubuntu, clone the repo into Ubuntu's native filesystem (faster I/O than Android shared storage):
-
-```bash
 git clone https://github.com/MrTOXIC08/BlinkitBot.git ~/BlinkitBot
 cd ~/BlinkitBot
 
-# Skip downloading Playwright's x86/bundled Chromium — we use Ubuntu's ARM system Chromium!
-PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install
+npm install
+npx playwright install chromium
+npx playwright install-deps chromium
 ```
 
-Check your exact Chromium binary path:
-
-```bash
-which chromium || which chromium-browser
-```
+> **Why Playwright's Chromium instead of `apt install chromium-browser`?**
+> On modern Ubuntu, `chromium-browser` via `apt` is a dummy Snap wrapper (`snap install chromium`), and Snap cannot run inside `proot-distro`. Playwright's bundled `linux-arm64` Chromium runs natively with zero Snap dependency.
 
 ---
 
@@ -126,7 +117,7 @@ CALLMEBOT_TELEGRAM_USER=@your_telegram_username
 ```
 
 ### Edit `config.json` (`nano config.json`)
-Set these Android-specific fields:
+Set these Android-specific fields (leave `executablePath` as `null` to use Playwright's native ARM64 Chromium):
 ```json
 {
   "polling": {
@@ -137,11 +128,10 @@ Set these Android-specific fields:
   },
   "browser": {
     "profileDir": ".blinkit-profile",
-    "executablePath": "/usr/bin/chromium"
+    "executablePath": null
   }
 }
 ```
-*(Replace `/usr/bin/chromium` with `/usr/bin/chromium-browser` if that's what `which` printed in Step 4.)*
 
 Also customize:
 - `locations[]`: set `addressMatch`, `verifyText` (matching Blinkit's delivery header text), `enabled`, and `autoCart` per Location.
@@ -253,7 +243,8 @@ PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install
 
 | Issue | Fix |
 | --- | --- |
-| `Failed to launch browser` / sandbox error | Always launch with `BLINKIT_NO_SANDBOX=1` inside `proot-distro` and verify `executablePath` matches `which chromium \|\| which chromium-browser`. |
+| `Command '/usr/bin/chromium-browser' requires the chromium snap` | Set `"executablePath": null` in `config.json` and run `npx playwright install chromium && npx playwright install-deps chromium` inside Ubuntu. |
+| `Failed to launch browser` / sandbox error | Always launch with `BLINKIT_NO_SANDBOX=1` inside `proot-distro`. |
 | Bot stops overnight | Confirm Termux battery optimization is set to **Unrestricted**, **Acquire wakelock** is enabled in Termux notification, and **Disable child process restrictions** is enabled in Android Developer Options (Android 12+). |
 | `BOT PAUSED — CAPTCHA / LOGIN` alert | Re-authenticate on the Android phone (`npm run setup -- --cli-otp` or via Termux:X11), then send `/resume` on Telegram. |
 | Out of Memory (OOM) | Close other apps on the spare phone, keep `"headless": true`, and keep `"polling.intervalSeconds": 45` or higher. |
