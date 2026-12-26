@@ -94,6 +94,10 @@ Authorized strictly to `TELEGRAM_CHAT_ID` and persisted in `data/state.json` acr
 | Command | Effect |
 | --- | --- |
 | `/status` | Shows running/paused state, Alert & Cart Thresholds, active Locations, Cart Cycle, and IST Daily Guardrail |
+| `/addfav <keyword>` | Adds a **Wishlist** favorite keyword live (no Grail voice call, persisted in `data/state.json`) |
+| `/addfav <blinkit-url> [fastbuy] [maxPrice]` | Pins a Blinkit car URL at **WISHLIST** priority (no Grail voice call), optionally enabling COD Fast-Buy and a custom price cap |
+| `/favs` | Lists all Telegram-added Wishlist keywords & Pinned Listings |
+| `/delfav <number \| keyword \| url>` | Removes a Telegram-added favorite |
 | `/wishlist` | Sets Alert Threshold → `WISHLIST` (`WISHLIST` + `GRAIL` alerts only; Cart Threshold unchanged) |
 | `/grail` | Sets Alert Threshold → `GRAIL` (Grail alerts & voice calls only; Cart Threshold unchanged) |
 | `/all` | Sets Alert Threshold → `STANDARD` (all qualifying singles; never widens Cart Threshold) |

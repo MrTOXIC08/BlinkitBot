@@ -12,6 +12,9 @@ export type SupportedTelegramCommand =
   | '/resume'
   | '/reset'
   | '/locations'
+  | '/addfav'
+  | '/delfav'
+  | '/favs'
   | '/help';
 
 export function parseTelegramCommand(text: string): SupportedTelegramCommand | null {
@@ -27,11 +30,43 @@ export function parseTelegramCommand(text: string): SupportedTelegramCommand | n
     case '/resume':
     case '/reset':
     case '/locations':
+    case '/addfav':
+    case '/delfav':
+    case '/favs':
     case '/help':
       return baseCommand;
+    case '/removefav':
+      return '/delfav';
+    case '/listfavs':
+      return '/favs';
     default:
       return null;
   }
+}
+
+function extractCommandArgs(text: string): string {
+  const trimmed = text.trim();
+  const firstSpace = trimmed.search(/\s/);
+  if (firstSpace === -1) return '';
+  return trimmed.slice(firstSpace).trim();
+}
+
+function deriveLabelFromBlinkitUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const prnMatch = /\/prn\/([^/]+)/i.exec(parsed.pathname);
+    if (prnMatch?.[1]) {
+      return decodeURIComponent(prnMatch[1])
+        .replace(/-/g, ' ')
+        .replace(/\b\w/g, (ch) => ch.toUpperCase())
+        .slice(0, 60);
+    }
+    const pridMatch = /\/prid\/(\d+)/i.exec(parsed.pathname);
+    if (pridMatch?.[1]) return `Blinkit #${pridMatch[1]}`;
+  } catch {
+    // ignore URL parse error
+  }
+  return 'Telegram Fav Car';
 }
 
 export interface HandleCommandParams {
@@ -116,6 +151,123 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
       return lines.join('\n');
     }
 
+    case '/addfav': {
+      const argText = extractCommandArgs(params.text);
+      if (!argText) {
+        return [
+          '❗ <b>Usage:</b>',
+          '• <code>/addfav porsche 911</code> — add a Wishlist keyword (no Grail call)',
+          '• <code>/addfav https://blinkit.com/prn/.../prid/123456</code> — pin a URL at WISHLIST priority',
+          '• <code>/addfav https://blinkit.com/prn/.../prid/123456 fastbuy 549</code> — pin a URL with Fast-Buy COD & custom max price (still no Grail call)',
+        ].join('\n');
+      }
+
+      const tokens = argText.split(/\s+/);
+      const first = tokens[0] ?? '';
+
+      if (/^https?:\/\//i.test(first)) {
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(first);
+        } catch {
+          return '❌ Invalid URL. Please send a valid Blinkit product link (https://blinkit.com/prn/.../prid/...).';
+        }
+        if (!parsedUrl.hostname.toLowerCase().includes('blinkit.com')) {
+          return '❌ Only <code>blinkit.com</code> product URLs are supported for Pinned Listings.';
+        }
+
+        const restTokens = tokens.slice(1);
+        const fastBuy = restTokens.some((t) =>
+          ['fastbuy', '--fastbuy', 'cod', '--cod'].includes(t.toLowerCase())
+        );
+        const priceToken = restTokens.find((t) => /^\d+(?:\.\d{1,2})?$/.test(t));
+        const maxPriceInr = priceToken
+          ? Number.parseFloat(priceToken)
+          : config.filter.maxPriceInr;
+
+        if (!Number.isFinite(maxPriceInr) || maxPriceInr <= 0) {
+          return '❌ Invalid max price. Example: <code>/addfav https://blinkit.com/prn/.../prid/123456 fastbuy 549</code>';
+        }
+
+        const label = deriveLabelFromBlinkitUrl(first);
+        const res = store.addDynamicPinnedListing({
+          label,
+          url: first,
+          priority: 'WISHLIST',
+          maxPriceInr,
+          maxQty: config.autoCart.maxQtyPerItem,
+          fastBuy,
+          enabled: true,
+        });
+
+        const verb = res.updated ? 'Updated' : 'Added';
+        return [
+          `🔥 <b>${verb} Wishlist Pinned Listing (No Grail Call)</b>`,
+          `🏎️ <b>${escapeHtml(label)}</b>`,
+          `• Priority: <b>WISHLIST</b> (won't ring CallMeBot)`,
+          `• Max Price: <b>₹${maxPriceInr}</b>`,
+          `• Fast-Buy (COD eligible): <b>${fastBuy ? 'ON' : 'OFF'}</b>`,
+          '<i>Active on the very next poll and persisted across restarts. Use /favs to view.</i>',
+        ].join('\n');
+      }
+
+      const added = store.addDynamicWishlistKeyword(argText);
+      if (!added.normalized) {
+        return '❌ Please provide a keyword or Blinkit URL.';
+      }
+      if (!added.added) {
+        return `ℹ️ <code>${escapeHtml(added.normalized)}</code> is already in your Telegram Wishlist favorites.`;
+      }
+      return [
+        `🔥 <b>Added Wishlist Favorite (No Grail Call):</b> <code>${escapeHtml(added.normalized)}</code>`,
+        '• Priority: <b>WISHLIST</b> (triggers Wishlist alerts & Cart Threshold without ringing CallMeBot)',
+        '<i>Active on the very next poll and persisted across restarts. Use /favs to view or /delfav to remove.</i>',
+      ].join('\n');
+    }
+
+    case '/delfav': {
+      const argText = extractCommandArgs(params.text);
+      if (!argText) {
+        return '❗ Usage: <code>/delfav &lt;number | keyword | url&gt;</code> (run /favs to see numbers).';
+      }
+      const res = store.removeDynamicFavorite(argText);
+      if (!res.removed) {
+        return `❌ No Telegram-added favorite matched <code>${escapeHtml(argText)}</code>. Run /favs to list removable items.`;
+      }
+      const kindLabel = res.kind === 'pinned' ? 'Pinned Listing' : 'Wishlist keyword';
+      return `🗑️ Removed ${kindLabel}: <b>${escapeHtml(res.label ?? argText)}</b>`;
+    }
+
+    case '/favs': {
+      const keywords = store.getDynamicWishlistKeywords();
+      const pinned = store.getDynamicPinnedListings();
+      if (keywords.length === 0 && pinned.length === 0) {
+        return (
+          '🔥 <b>No Telegram-added favorites yet.</b>\n' +
+          'Add one without Grail voice calls:\n' +
+          '• <code>/addfav porsche 911</code>\n' +
+          '• <code>/addfav https://blinkit.com/prn/.../prid/123456 fastbuy 549</code>\n' +
+          `<i>(Static config.json still tracks ${config.filter.wishlistKeywords.length} wishlist keyword(s) and ${config.search.pinnedListings.filter((p) => p.enabled).length} enabled pinned listing(s).)</i>`
+        );
+      }
+
+      const lines = ['🔥 <b>Telegram-Added Wishlist Favorites (No Grail Call)</b>'];
+      let idx = 1;
+      for (const kw of keywords) {
+        lines.push(`${idx}. 🏷️ Keyword: <code>${escapeHtml(kw)}</code> (WISHLIST)`);
+        idx += 1;
+      }
+      for (const p of pinned) {
+        const fb = p.fastBuy ? ' · Fast-Buy ON' : '';
+        lines.push(
+          `${idx}. 📌 <a href="${escapeHtml(p.url)}">${escapeHtml(p.label)}</a> — ${escapeHtml(p.priority)} · max ₹${p.maxPriceInr}${fb}`
+        );
+        idx += 1;
+      }
+      lines.push('', '<i>Remove any entry with <code>/delfav &lt;number&gt;</code>.</i>');
+      return lines.join('\n');
+    }
+
     case '/status': {
       const overrides = store.getRuntimeOverrides();
       const effectiveAlert = store.getEffectiveAlertMinPriority(
@@ -129,6 +281,8 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
       const enabledLocs = config.locations
         .filter((l) => l.enabled)
         .map((l) => `${l.name}${l.autoCart ? ' 🛒' : ''}`);
+      const dynCount =
+        store.getDynamicWishlistKeywords().length + store.getDynamicPinnedListings().length;
 
       const lines = [
         '📊 <b>BlinkitBot Status</b>',
@@ -137,6 +291,7 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
         `Alert Threshold: <b>${escapeHtml(effectiveAlert)}</b>${alertOverrideNote}`,
         `Cart Threshold: <b>${escapeHtml(config.autoCart.minPriority)}</b> (dryRun: ${config.autoCart.dryRun ? 'ON' : 'OFF'})`,
         `Locations: ${enabledLocs.length > 0 ? escapeHtml(enabledLocs.join(', ')) : 'Default profile address'}`,
+        `Telegram Favs (non-Grail): <b>${dynCount}</b> (/favs)`,
         `Active Cart Cycle: ${cycle.itemCount}/${config.autoCart.maxItemsPerCart} items · ₹${cycle.spendInr}/₹${config.autoCart.maxCartBudgetInr}` +
           (cycle.lockedAtCheckout ? ' 🔒 LOCKED AT CHECKOUT' : ''),
         `Daily Guardrail (${escapeHtml(daily.dateIst)} IST): ₹${daily.spendInr}/₹${config.autoCart.maxSpendPerDayInr} · ${daily.ordersPlaced}/${config.autoCart.fastBuy.maxOrdersPerDay} COD orders`,
@@ -148,6 +303,9 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
       return [
         '🤖 <b>BlinkitBot Commands</b>',
         '/status — View bot state, thresholds, Cart Cycle & Daily Guardrail',
+        '/addfav &lt;keyword | url [fastbuy] [maxPrice]&gt; — Add Wishlist fav car (no Grail call)',
+        '/favs — List Telegram-added Wishlist favorites',
+        '/delfav &lt;number | keyword | url&gt; — Remove a Telegram-added favorite',
         '/wishlist — Set Alert Threshold to WISHLIST (Wishlist + Grail)',
         '/grail — Set Alert Threshold to GRAIL only',
         '/all — Set Alert Threshold to STANDARD (all singles; never widens Cart Threshold)',

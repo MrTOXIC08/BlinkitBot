@@ -1,11 +1,18 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { AppConfig } from '../config/schema.js';
+import {
+  extractBlinkitProductId,
+  normalizeBlinkitUrl,
+  normalizeText,
+} from '../filter/classifier.js';
 import type {
   CartCycleState,
   ClassificationResult,
   DailyGuardrailState,
   PersistedState,
+  PinnedListing,
   Product,
   RuntimeOverrides,
   TrackedItemState,
@@ -44,6 +51,8 @@ function createInitialState(now: Date = new Date()): PersistedState {
     runtimeOverrides: {
       paused: false,
     },
+    dynamicWishlistKeywords: [],
+    dynamicPinnedListings: [],
     activeCartCycle: createFreshCartCycle(),
     dailyGuardrail: {
       dateIst: getIstDateString(now),
@@ -106,6 +115,12 @@ export class StateStore {
           pauseReason: parsed.runtimeOverrides?.pauseReason,
           alertMinPriority: parsed.runtimeOverrides?.alertMinPriority,
         },
+        dynamicWishlistKeywords: Array.isArray(parsed.dynamicWishlistKeywords)
+          ? parsed.dynamicWishlistKeywords
+          : [],
+        dynamicPinnedListings: Array.isArray(parsed.dynamicPinnedListings)
+          ? parsed.dynamicPinnedListings
+          : [],
         activeCartCycle: parsed.activeCartCycle
           ? {
               ...createFreshCartCycle(),
@@ -168,6 +183,145 @@ export class StateStore {
   setAlertMinPriority(priority: WatchPriority | undefined): void {
     this.state.runtimeOverrides.alertMinPriority = priority;
     this.save();
+  }
+
+  getDynamicWishlistKeywords(): string[] {
+    return [...this.state.dynamicWishlistKeywords];
+  }
+
+  getDynamicPinnedListings(): PinnedListing[] {
+    return this.state.dynamicPinnedListings.map((entry) => ({ ...entry }));
+  }
+
+  addDynamicWishlistKeyword(rawKeyword: string): { added: boolean; normalized: string } {
+    const normalized = normalizeText(rawKeyword);
+    if (!normalized) {
+      return { added: false, normalized: '' };
+    }
+    const exists = this.state.dynamicWishlistKeywords.some(
+      (k) => normalizeText(k) === normalized
+    );
+    if (exists) {
+      return { added: false, normalized };
+    }
+    this.state.dynamicWishlistKeywords.push(normalized);
+    this.save();
+    return { added: true, normalized };
+  }
+
+  addDynamicPinnedListing(entry: PinnedListing): { added: boolean; updated: boolean } {
+    const targetPrid = extractBlinkitProductId(entry.url);
+    const targetUrl = normalizeBlinkitUrl(entry.url);
+
+    const existingIdx = this.state.dynamicPinnedListings.findIndex((item) => {
+      const itemPrid = extractBlinkitProductId(item.url);
+      if (targetPrid && itemPrid === targetPrid) return true;
+      return normalizeBlinkitUrl(item.url) === targetUrl;
+    });
+
+    if (existingIdx >= 0) {
+      this.state.dynamicPinnedListings[existingIdx] = { ...entry };
+      this.save();
+      return { added: false, updated: true };
+    }
+
+    this.state.dynamicPinnedListings.push({ ...entry });
+    this.save();
+    return { added: true, updated: false };
+  }
+
+  removeDynamicFavorite(selector: string): {
+    removed: boolean;
+    kind?: 'keyword' | 'pinned';
+    label?: string;
+  } {
+    const trimmed = selector.trim();
+    if (!trimmed) return { removed: false };
+
+    // Support 1-based numeric index matching `/favs` output (keywords first, then pinned listings)
+    if (/^\d+$/.test(trimmed)) {
+      const idx = Number.parseInt(trimmed, 10) - 1;
+      const kwCount = this.state.dynamicWishlistKeywords.length;
+      if (idx >= 0 && idx < kwCount) {
+        const [removed] = this.state.dynamicWishlistKeywords.splice(idx, 1);
+        this.save();
+        return { removed: true, kind: 'keyword', label: removed };
+      }
+      const pinIdx = idx - kwCount;
+      if (pinIdx >= 0 && pinIdx < this.state.dynamicPinnedListings.length) {
+        const [removed] = this.state.dynamicPinnedListings.splice(pinIdx, 1);
+        this.save();
+        return { removed: true, kind: 'pinned', label: removed?.label ?? removed?.url };
+      }
+      return { removed: false };
+    }
+
+    const norm = normalizeText(trimmed);
+    const kwIdx = this.state.dynamicWishlistKeywords.findIndex(
+      (k) => normalizeText(k) === norm
+    );
+    if (kwIdx >= 0) {
+      const [removed] = this.state.dynamicWishlistKeywords.splice(kwIdx, 1);
+      this.save();
+      return { removed: true, kind: 'keyword', label: removed };
+    }
+
+    const targetPrid = extractBlinkitProductId(trimmed);
+    const targetUrl = normalizeBlinkitUrl(trimmed);
+    const pinIdx = this.state.dynamicPinnedListings.findIndex((item) => {
+      const itemPrid = extractBlinkitProductId(item.url);
+      if (targetPrid && itemPrid === targetPrid) return true;
+      if (normalizeBlinkitUrl(item.url) === targetUrl) return true;
+      return normalizeText(item.label) === norm;
+    });
+
+    if (pinIdx >= 0) {
+      const [removed] = this.state.dynamicPinnedListings.splice(pinIdx, 1);
+      this.save();
+      return { removed: true, kind: 'pinned', label: removed?.label ?? removed?.url };
+    }
+
+    return { removed: false };
+  }
+
+  /**
+   * Returns a non-mutating AppConfig view merging Telegram-added dynamic Wishlist
+   * keywords and Wishlist Pinned Listings onto base config.json values.
+   */
+  getEffectiveConfig(baseConfig: AppConfig): AppConfig {
+    if (
+      this.state.dynamicWishlistKeywords.length === 0 &&
+      this.state.dynamicPinnedListings.length === 0
+    ) {
+      return baseConfig;
+    }
+
+    const mergedKeywords = Array.from(
+      new Set([...baseConfig.filter.wishlistKeywords, ...this.state.dynamicWishlistKeywords])
+    );
+
+    // Dynamic pinned listings take precedence on matching prid/url if also present in config
+    const dynamicPinned = this.state.dynamicPinnedListings;
+    const basePinnedFiltered = baseConfig.search.pinnedListings.filter((baseEntry) => {
+      const basePrid = extractBlinkitProductId(baseEntry.url);
+      const baseUrl = normalizeBlinkitUrl(baseEntry.url);
+      return !dynamicPinned.some((dyn) => {
+        const dynPrid = extractBlinkitProductId(dyn.url);
+        return (basePrid && dynPrid === basePrid) || normalizeBlinkitUrl(dyn.url) === baseUrl;
+      });
+    });
+
+    return {
+      ...baseConfig,
+      search: {
+        ...baseConfig.search,
+        pinnedListings: [...basePinnedFiltered, ...dynamicPinned],
+      },
+      filter: {
+        ...baseConfig.filter,
+        wishlistKeywords: mergedKeywords,
+      },
+    };
   }
 
   getActiveCartCycle(): CartCycleState {

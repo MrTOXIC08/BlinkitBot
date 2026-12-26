@@ -220,6 +220,9 @@ Once running on the spare Android phone, you rarely need to touch it—control e
 | Command | Action |
 | --- | --- |
 | `/status` | View running/paused state, Alert & Cart Thresholds, Cart Cycle & IST Daily Guardrail |
+| `/addfav <keyword \| url [fastbuy] [maxPrice]>` | Add a **Wishlist** favorite car live without Grail voice calls (optionally with `fastbuy` COD) |
+| `/favs` | List Telegram-added Wishlist favorites |
+| `/delfav <number \| keyword \| url>` | Remove a Telegram-added favorite |
 | `/wishlist` | Mute `STANDARD` alerts (alerts on `WISHLIST` + `GRAIL` only; never touches Cart Threshold) |
 | `/grail` | Quietest mode (`GRAIL` alerts + CallMeBot calls only) |
 | `/all` | Alert on all qualifying Mainline & Premium drops (never widens Cart Threshold) |

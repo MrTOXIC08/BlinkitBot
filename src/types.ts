@@ -99,6 +99,8 @@ export interface PersistedState {
   locationBaselines: Record<string, string>;
   items: Record<string, TrackedItemState>;
   runtimeOverrides: RuntimeOverrides;
+  dynamicWishlistKeywords: string[];
+  dynamicPinnedListings: PinnedListing[];
   activeCartCycle: CartCycleState;
   dailyGuardrail: DailyGuardrailState;
   locationHealth: Record<string, LocationHealthState>;

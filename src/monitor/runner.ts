@@ -233,7 +233,9 @@ export async function runMonitor(
           store.recordLocationSwitchSuccess(location.name);
         }
 
-        const scrapeRes = await scrapeLocation(session.page, config, {
+        const effectiveConfig = store.getEffectiveConfig(config);
+
+        const scrapeRes = await scrapeLocation(session.page, effectiveConfig, {
           locationName: location.name,
         });
 
@@ -258,7 +260,7 @@ export async function runMonitor(
 
         const classified = scrapeRes.products.map((product) => ({
           product,
-          classification: classifyProduct(product, config),
+          classification: classifyProduct(product, effectiveConfig),
         }));
 
         const reconciled = store.reconcileLocationScrape({
@@ -354,7 +356,7 @@ export async function runMonitor(
             const batchPlan = selectCartBatch({
               location,
               drops: reconciled.stockDrops,
-              config,
+              config: effectiveConfig,
               activeCartCycle: store.getActiveCartCycle(),
               dailyGuardrail: store.getDailyGuardrail(),
             });
@@ -364,7 +366,7 @@ export async function runMonitor(
                 page: session.page,
                 location,
                 selected: batchPlan.selected,
-                config,
+                config: effectiveConfig,
                 store,
               });
 

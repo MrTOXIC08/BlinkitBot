@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configSchema } from '../src/config/schema.js';
+import { classifyProduct } from '../src/filter/classifier.js';
 import { StateStore } from '../src/state/store.js';
 import {
   escapeHtml,
@@ -298,5 +299,100 @@ describe('handleTelegramCommand — auth, Alert Threshold scoping, and persisted
     expect(store.getActiveCartCycle().lockedAtCheckout).toBe(false);
     expect(store.getActiveCartCycle().itemCount).toBe(0);
     expect(store.getDailyGuardrail().spendInr).toBe(179);
+  });
+
+  it('adds, lists, classifies as WISHLIST (not GRAIL), persists, and removes Telegram favorites via /addfav, /favs, /delfav', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blinkitbot-favs-'));
+    tempDirs.push(dir);
+    const statePath = path.join(dir, 'state.json');
+    const store = new StateStore(statePath);
+
+    // 1. Add a keyword favorite without Grail
+    const addKwReply = handleTelegramCommand({
+      chatId: '123456',
+      authorizedChatId: '123456',
+      text: '/addfav kei swap',
+      store,
+      config: cfg,
+    });
+    expect(addKwReply).toContain('No Grail Call');
+    expect(addKwReply).toContain('kei swap');
+
+    // 2. Add a Blinkit URL Pinned Listing with Fast-Buy COD & custom max price — still WISHLIST (not GRAIL)
+    const addUrlReply = handleTelegramCommand({
+      chatId: '123456',
+      authorizedChatId: '123456',
+      text: '/addfav https://blinkit.com/prn/hot-wheels-deora-too/prid/555999 fastbuy 199',
+      store,
+      config: cfg,
+    });
+    expect(addUrlReply).toContain('WISHLIST');
+    expect(addUrlReply).toContain('Fast-Buy (COD eligible): <b>ON</b>');
+    expect(addUrlReply).toContain('₹199');
+
+    // 3. Verify persistence across restart & classification strictly as WISHLIST (never GRAIL)
+    const reloaded = new StateStore(statePath);
+    const effective = reloaded.getEffectiveConfig(cfg);
+
+    const kwClass = classifyProduct(
+      {
+        id: '101',
+        name: 'Hot Wheels Kei Swap Die Cast Car',
+        priceInr: 179,
+        inStock: true,
+        url: 'https://blinkit.com/prn/kei-swap/prid/101',
+        source: 'network',
+      },
+      effective
+    );
+    expect(kwClass.matched).toBe(true);
+    expect(kwClass.priority).toBe('WISHLIST');
+
+    const urlClass = classifyProduct(
+      {
+        id: '555999',
+        name: 'Hot Wheels Deora Too Die Cast Car',
+        priceInr: 179,
+        inStock: true,
+        url: 'https://blinkit.com/prn/hot-wheels-deora-too/prid/555999',
+        source: 'pinned_url',
+      },
+      effective
+    );
+    expect(urlClass.matched).toBe(true);
+    expect(urlClass.priority).toBe('WISHLIST');
+    expect(urlClass.pinnedListing?.fastBuy).toBe(true);
+    expect(urlClass.pinnedListing?.maxPriceInr).toBe(199);
+
+    // 4. List & delete via /favs and /delfav
+    const favsReply = handleTelegramCommand({
+      chatId: '123456',
+      authorizedChatId: '123456',
+      text: '/favs',
+      store: reloaded,
+      config: cfg,
+    });
+    expect(favsReply).toContain('kei swap');
+    expect(favsReply).toContain('Hot Wheels Deora Too');
+
+    const del1 = handleTelegramCommand({
+      chatId: '123456',
+      authorizedChatId: '123456',
+      text: '/delfav 1',
+      store: reloaded,
+      config: cfg,
+    });
+    expect(del1).toContain('Removed Wishlist keyword');
+    expect(reloaded.getDynamicWishlistKeywords()).toHaveLength(0);
+
+    const del2 = handleTelegramCommand({
+      chatId: '123456',
+      authorizedChatId: '123456',
+      text: '/delfav 1',
+      store: reloaded,
+      config: cfg,
+    });
+    expect(del2).toContain('Removed Pinned Listing');
+    expect(reloaded.getDynamicPinnedListings()).toHaveLength(0);
   });
 });
