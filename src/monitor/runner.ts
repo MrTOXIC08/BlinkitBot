@@ -136,6 +136,8 @@ export async function runMonitor(
         })
       : null;
 
+  let lastPollCompletedAt: Date | null = null;
+
   const commandPoller =
     config.notifications.enableTelegramCommands && !overrides.once
       ? new TelegramCommandPoller({
@@ -144,6 +146,7 @@ export async function runMonitor(
           store,
           config,
           notifier,
+          getLastPollCompletedAt: () => lastPollCompletedAt,
         })
       : null;
 
@@ -432,6 +435,8 @@ export async function runMonitor(
           await new Promise((r) => setTimeout(r, config.polling.locationDelaySeconds * 1000));
         }
       }
+
+      lastPollCompletedAt = new Date();
 
       if (overrides.once || shuttingDown) {
         break;

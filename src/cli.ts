@@ -1,5 +1,9 @@
+import dns from 'node:dns';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
+
+// Prefer IPv4 first to avoid slow IPv6 DNS timeouts on Android/Termux Wi-Fi networks
+dns.setDefaultResultOrder('ipv4first');
 import { loadConfig, loadEnv } from './config/load.js';
 import type { WatchPriority } from './types.js';
 import { openBrowserSession } from './browser/session.js';

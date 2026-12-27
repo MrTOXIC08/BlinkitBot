@@ -75,6 +75,7 @@ export interface HandleCommandParams {
   text: string;
   store: StateStore;
   config: AppConfig;
+  lastPollCompletedAt?: Date | null;
   now?: Date;
 }
 
@@ -283,11 +284,16 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
         .map((l) => `${l.name}${l.autoCart ? ' 🛒' : ''}`);
       const dynCount =
         store.getDynamicWishlistKeywords().length + store.getDynamicPinnedListings().length;
+      const nowMs = (now ?? new Date()).getTime();
+      const lastPollLabel = params.lastPollCompletedAt
+        ? `${Math.max(0, Math.round((nowMs - params.lastPollCompletedAt.getTime()) / 1000))}s ago`
+        : 'Pending first check';
 
       const lines = [
         '📊 <b>BlinkitBot Status</b>',
         `State: <b>${overrides.paused ? '⏸️ PAUSED' : '▶️ RUNNING'}</b>` +
           (overrides.pauseReason ? ` — ${escapeHtml(overrides.pauseReason)}` : ''),
+        `Last Blinkit Check: <b>${escapeHtml(lastPollLabel)}</b>`,
         `Alert Threshold: <b>${escapeHtml(effectiveAlert)}</b>${alertOverrideNote}`,
         `Cart Threshold: <b>${escapeHtml(config.autoCart.minPriority)}</b> (dryRun: ${config.autoCart.dryRun ? 'ON' : 'OFF'})`,
         `Locations: ${enabledLocs.length > 0 ? escapeHtml(enabledLocs.join(', ')) : 'Default profile address'}`,
@@ -333,8 +339,9 @@ export class TelegramCommandPoller {
   private readonly config: AppConfig;
   private readonly notifier: TelegramNotifier;
   private readonly fetchImpl: typeof fetch;
-  private timer: NodeJS.Timeout | null = null;
-  private polling = false;
+  private readonly getLastPollCompletedAt?: () => Date | null;
+  private running = false;
+  private abortController: AbortController | null = null;
 
   constructor(options: {
     botToken: string;
@@ -342,6 +349,7 @@ export class TelegramCommandPoller {
     store: StateStore;
     config: AppConfig;
     notifier: TelegramNotifier;
+    getLastPollCompletedAt?: () => Date | null;
     fetchImpl?: typeof fetch;
   }) {
     this.botToken = options.botToken;
@@ -349,32 +357,44 @@ export class TelegramCommandPoller {
     this.store = options.store;
     this.config = options.config;
     this.notifier = options.notifier;
+    this.getLastPollCompletedAt = options.getLastPollCompletedAt;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
   }
 
-  start(intervalMs = 4000): void {
-    if (this.timer) return;
-    this.timer = setInterval(() => {
-      void this.pollOnce();
-    }, intervalMs);
-    this.timer.unref();
-    void this.pollOnce();
+  start(longPollSeconds = 25): void {
+    if (this.running) return;
+    this.running = true;
+    void this.loop(longPollSeconds);
   }
 
   stop(): void {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
+    this.running = false;
+    this.abortController?.abort();
+    this.abortController = null;
+  }
+
+  private async loop(longPollSeconds: number): Promise<void> {
+    while (this.running) {
+      const ok = await this.pollOnce(longPollSeconds);
+      if (!this.running) break;
+      // Back off briefly only on network/HTTP errors; otherwise reconnect immediately for instant command replies
+      if (!ok) {
+        await new Promise((r) => setTimeout(r, 3000));
+      }
     }
   }
 
-  async pollOnce(): Promise<void> {
-    if (this.polling) return;
-    this.polling = true;
+  async pollOnce(longPollSeconds = 0): Promise<boolean> {
+    const controller = new AbortController();
+    this.abortController = controller;
+    const timeoutMs = (longPollSeconds + 10) * 1000;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    timer.unref();
+
     try {
       const lastId = this.store.getTelegramLastUpdateId();
       const params = new URLSearchParams({
-        timeout: '0',
+        timeout: String(longPollSeconds),
         allowed_updates: JSON.stringify(['message']),
       });
       if (typeof lastId === 'number') {
@@ -382,11 +402,12 @@ export class TelegramCommandPoller {
       }
 
       const url = `https://api.telegram.org/bot${this.botToken}/getUpdates?${params.toString()}`;
-      const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) return;
+      const res = await this.fetchImpl(url, { signal: controller.signal });
+      if (!res.ok) return false;
 
       const data = (await res.json()) as { ok?: boolean; result?: TelegramUpdate[] };
-      if (!data.ok || !Array.isArray(data.result) || data.result.length === 0) return;
+      if (!data.ok || !Array.isArray(data.result)) return false;
+      if (data.result.length === 0) return true;
 
       let highestUpdateId = lastId ?? 0;
       for (const update of data.result) {
@@ -403,6 +424,7 @@ export class TelegramCommandPoller {
           text,
           store: this.store,
           config: this.config,
+          lastPollCompletedAt: this.getLastPollCompletedAt?.() ?? null,
         });
         if (reply) {
           await this.notifier.sendRawHtml(reply).catch((err) => {
@@ -417,12 +439,19 @@ export class TelegramCommandPoller {
         this.store.setTelegramLastUpdateId(highestUpdateId);
         this.store.save();
       }
+      return true;
     } catch (err) {
-      logger.debug('Telegram command poll error', {
-        error: err instanceof Error ? err.message : String(err),
-      });
+      if (this.running) {
+        logger.debug('Telegram command poll error', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return false;
     } finally {
-      this.polling = false;
+      clearTimeout(timer);
+      if (this.abortController === controller) {
+        this.abortController = null;
+      }
     }
   }
 }
