@@ -52,6 +52,7 @@ function createInitialState(now: Date = new Date()): PersistedState {
       paused: false,
     },
     dynamicWishlistKeywords: [],
+    dynamicGrailKeywords: [],
     dynamicPinnedListings: [],
     activeCartCycle: createFreshCartCycle(),
     dailyGuardrail: {
@@ -117,6 +118,9 @@ export class StateStore {
         },
         dynamicWishlistKeywords: Array.isArray(parsed.dynamicWishlistKeywords)
           ? parsed.dynamicWishlistKeywords
+          : [],
+        dynamicGrailKeywords: Array.isArray(parsed.dynamicGrailKeywords)
+          ? parsed.dynamicGrailKeywords
           : [],
         dynamicPinnedListings: Array.isArray(parsed.dynamicPinnedListings)
           ? parsed.dynamicPinnedListings
@@ -189,8 +193,38 @@ export class StateStore {
     return [...this.state.dynamicWishlistKeywords];
   }
 
+  getDynamicGrailKeywords(): string[] {
+    return [...(this.state.dynamicGrailKeywords ?? [])];
+  }
+
   getDynamicPinnedListings(): PinnedListing[] {
     return this.state.dynamicPinnedListings.map((entry) => ({ ...entry }));
+  }
+
+  addDynamicGrailKeyword(rawKeyword: string): { added: boolean; normalized: string } {
+    const normalized = normalizeText(rawKeyword);
+    if (!normalized) {
+      return { added: false, normalized: '' };
+    }
+    if (!this.state.dynamicGrailKeywords) {
+      this.state.dynamicGrailKeywords = [];
+    }
+    const exists = this.state.dynamicGrailKeywords.some(
+      (k) => normalizeText(k) === normalized
+    );
+    if (exists) {
+      return { added: false, normalized };
+    }
+    // If it existed in wishlist keywords, upgrade it
+    const wishIdx = this.state.dynamicWishlistKeywords.findIndex(
+      (k) => normalizeText(k) === normalized
+    );
+    if (wishIdx >= 0) {
+      this.state.dynamicWishlistKeywords.splice(wishIdx, 1);
+    }
+    this.state.dynamicGrailKeywords.push(normalized);
+    this.save();
+    return { added: true, normalized };
   }
 
   addDynamicWishlistKeyword(rawKeyword: string): { added: boolean; normalized: string } {
@@ -203,6 +237,15 @@ export class StateStore {
     );
     if (exists) {
       return { added: false, normalized };
+    }
+    // If it was in dynamicGrailKeywords, downgrade to wishlist
+    if (this.state.dynamicGrailKeywords) {
+      const gIdx = this.state.dynamicGrailKeywords.findIndex(
+        (k) => normalizeText(k) === normalized
+      );
+      if (gIdx >= 0) {
+        this.state.dynamicGrailKeywords.splice(gIdx, 1);
+      }
     }
     this.state.dynamicWishlistKeywords.push(normalized);
     this.save();
@@ -232,24 +275,38 @@ export class StateStore {
 
   removeDynamicFavorite(selector: string): {
     removed: boolean;
-    kind?: 'keyword' | 'pinned';
+    kind?: 'grail' | 'wishlist' | 'pinned';
     label?: string;
   } {
     const trimmed = selector.trim();
     if (!trimmed) return { removed: false };
 
-    // Support 1-based numeric index matching `/favs` output (keywords first, then pinned listings)
+    const grailKeywords = this.state.dynamicGrailKeywords ?? [];
+    const wishlistKeywords = this.state.dynamicWishlistKeywords;
+    const pinnedListings = this.state.dynamicPinnedListings;
+
+    // Support 1-based numeric index matching `/favs` output (Grail keywords, Wishlist keywords, then pinned listings)
     if (/^\d+$/.test(trimmed)) {
       const idx = Number.parseInt(trimmed, 10) - 1;
-      const kwCount = this.state.dynamicWishlistKeywords.length;
-      if (idx >= 0 && idx < kwCount) {
-        const [removed] = this.state.dynamicWishlistKeywords.splice(idx, 1);
+      const grailCount = grailKeywords.length;
+      const wishCount = wishlistKeywords.length;
+
+      if (idx >= 0 && idx < grailCount) {
+        const [removed] = grailKeywords.splice(idx, 1);
         this.save();
-        return { removed: true, kind: 'keyword', label: removed };
+        return { removed: true, kind: 'grail', label: removed };
       }
-      const pinIdx = idx - kwCount;
-      if (pinIdx >= 0 && pinIdx < this.state.dynamicPinnedListings.length) {
-        const [removed] = this.state.dynamicPinnedListings.splice(pinIdx, 1);
+
+      const wishIdx = idx - grailCount;
+      if (wishIdx >= 0 && wishIdx < wishCount) {
+        const [removed] = wishlistKeywords.splice(wishIdx, 1);
+        this.save();
+        return { removed: true, kind: 'wishlist', label: removed };
+      }
+
+      const pinIdx = idx - (grailCount + wishCount);
+      if (pinIdx >= 0 && pinIdx < pinnedListings.length) {
+        const [removed] = pinnedListings.splice(pinIdx, 1);
         this.save();
         return { removed: true, kind: 'pinned', label: removed?.label ?? removed?.url };
       }
@@ -257,18 +314,26 @@ export class StateStore {
     }
 
     const norm = normalizeText(trimmed);
-    const kwIdx = this.state.dynamicWishlistKeywords.findIndex(
-      (k) => normalizeText(k) === norm
-    );
-    if (kwIdx >= 0) {
-      const [removed] = this.state.dynamicWishlistKeywords.splice(kwIdx, 1);
+
+    // Try removing from Grail keywords
+    const gIdx = grailKeywords.findIndex((k) => normalizeText(k) === norm);
+    if (gIdx >= 0) {
+      const [removed] = grailKeywords.splice(gIdx, 1);
       this.save();
-      return { removed: true, kind: 'keyword', label: removed };
+      return { removed: true, kind: 'grail', label: removed };
+    }
+
+    // Try removing from Wishlist keywords
+    const kwIdx = wishlistKeywords.findIndex((k) => normalizeText(k) === norm);
+    if (kwIdx >= 0) {
+      const [removed] = wishlistKeywords.splice(kwIdx, 1);
+      this.save();
+      return { removed: true, kind: 'wishlist', label: removed };
     }
 
     const targetPrid = extractBlinkitProductId(trimmed);
     const targetUrl = normalizeBlinkitUrl(trimmed);
-    const pinIdx = this.state.dynamicPinnedListings.findIndex((item) => {
+    const pinIdx = pinnedListings.findIndex((item) => {
       const itemPrid = extractBlinkitProductId(item.url);
       if (targetPrid && itemPrid === targetPrid) return true;
       if (normalizeBlinkitUrl(item.url) === targetUrl) return true;
@@ -276,7 +341,7 @@ export class StateStore {
     });
 
     if (pinIdx >= 0) {
-      const [removed] = this.state.dynamicPinnedListings.splice(pinIdx, 1);
+      const [removed] = pinnedListings.splice(pinIdx, 1);
       this.save();
       return { removed: true, kind: 'pinned', label: removed?.label ?? removed?.url };
     }
@@ -285,19 +350,24 @@ export class StateStore {
   }
 
   /**
-   * Returns a non-mutating AppConfig view merging Telegram-added dynamic Wishlist
-   * keywords and Wishlist Pinned Listings onto base config.json values.
+   * Returns a non-mutating AppConfig view merging Telegram-added dynamic Grail/Wishlist
+   * keywords and Pinned Listings onto base config.json values.
    */
   getEffectiveConfig(baseConfig: AppConfig): AppConfig {
+    const dynamicGrails = this.state.dynamicGrailKeywords ?? [];
     if (
       this.state.dynamicWishlistKeywords.length === 0 &&
+      dynamicGrails.length === 0 &&
       this.state.dynamicPinnedListings.length === 0
     ) {
       return baseConfig;
     }
 
-    const mergedKeywords = Array.from(
+    const mergedWishlist = Array.from(
       new Set([...baseConfig.filter.wishlistKeywords, ...this.state.dynamicWishlistKeywords])
+    );
+    const mergedGrail = Array.from(
+      new Set([...baseConfig.filter.grailKeywords, ...dynamicGrails])
     );
 
     // Dynamic pinned listings take precedence on matching prid/url if also present in config
@@ -319,7 +389,8 @@ export class StateStore {
       },
       filter: {
         ...baseConfig.filter,
-        wishlistKeywords: mergedKeywords,
+        wishlistKeywords: mergedWishlist,
+        grailKeywords: mergedGrail,
       },
     };
   }

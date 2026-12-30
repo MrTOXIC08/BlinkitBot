@@ -13,6 +13,7 @@ export type SupportedTelegramCommand =
   | '/reset'
   | '/locations'
   | '/addfav'
+  | '/addgrail'
   | '/delfav'
   | '/favs'
   | '/help';
@@ -31,6 +32,7 @@ export function parseTelegramCommand(text: string): SupportedTelegramCommand | n
     case '/reset':
     case '/locations':
     case '/addfav':
+    case '/addgrail':
     case '/delfav':
     case '/favs':
     case '/help':
@@ -152,19 +154,29 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
       return lines.join('\n');
     }
 
+    case '/addgrail':
     case '/addfav': {
+      const isAddGrailCmd = command === '/addgrail';
       const argText = extractCommandArgs(params.text);
       if (!argText) {
         return [
           '❗ <b>Usage:</b>',
-          '• <code>/addfav porsche 911</code> — add a Wishlist keyword (no Grail call)',
-          '• <code>/addfav https://blinkit.com/prn/.../prid/123456</code> — pin a URL at WISHLIST priority',
-          '• <code>/addfav https://blinkit.com/prn/.../prid/123456 fastbuy 549</code> — pin a URL with Fast-Buy COD & custom max price (still no Grail call)',
+          '• <code>/addfav porsche 911</code> — Wishlist (Telegram notification + auto-cart)',
+          '• <code>/addfav skyline r34 callme</code> — Grail (📞 Rings phone via CallMeBot + alert + auto-cart)',
+          '• <code>/addgrail skyline r34</code> — Grail shortcut (📞 Rings phone via CallMeBot)',
+          '• <code>/addfav https://blinkit.com/prn/... callme fastbuy 549</code> — Pinned URL with phone call & Fast-Buy',
         ].join('\n');
       }
 
-      const tokens = argText.split(/\s+/);
-      const first = tokens[0] ?? '';
+      const rawTokens = argText.split(/\s+/);
+      const isGrailFlag = (token: string) =>
+        ['grail', '--grail', 'call', '--call', 'callme', '--callme'].includes(token.toLowerCase());
+
+      const hasGrailFlag = rawTokens.some(isGrailFlag);
+      const isGrail = isAddGrailCmd || hasGrailFlag;
+      const targetPriority = isGrail ? 'GRAIL' : 'WISHLIST';
+
+      const first = rawTokens[0] ?? '';
 
       if (/^https?:\/\//i.test(first)) {
         let parsedUrl: URL;
@@ -177,7 +189,7 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
           return '❌ Only <code>blinkit.com</code> product URLs are supported for Pinned Listings.';
         }
 
-        const restTokens = tokens.slice(1);
+        const restTokens = rawTokens.slice(1).filter((t) => !isGrailFlag(t));
         const fastBuy = restTokens.some((t) =>
           ['fastbuy', '--fastbuy', 'cod', '--cod'].includes(t.toLowerCase())
         );
@@ -194,7 +206,7 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
         const res = store.addDynamicPinnedListing({
           label,
           url: first,
-          priority: 'WISHLIST',
+          priority: targetPriority,
           maxPriceInr,
           maxQty: config.autoCart.maxQtyPerItem,
           fastBuy,
@@ -202,17 +214,43 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
         });
 
         const verb = res.updated ? 'Updated' : 'Added';
+        const callInfo = isGrail
+          ? '• Priority: <b>GRAIL (📞 CallMeBot Phone Call ON)</b>'
+          : '• Priority: <b>WISHLIST</b> (no phone call)';
+
         return [
-          `🔥 <b>${verb} Wishlist Pinned Listing (No Grail Call)</b>`,
-          `🏎️ <b>${escapeHtml(label)}</b>`,
-          `• Priority: <b>WISHLIST</b> (won't ring CallMeBot)`,
+          `🔥 <b>${verb} Pinned Listing:</b> ${escapeHtml(label)}`,
+          callInfo,
           `• Max Price: <b>₹${maxPriceInr}</b>`,
           `• Fast-Buy (COD eligible): <b>${fastBuy ? 'ON' : 'OFF'}</b>`,
           '<i>Active on the very next poll and persisted across restarts. Use /favs to view.</i>',
         ].join('\n');
       }
 
-      const added = store.addDynamicWishlistKeyword(argText);
+      // It is a keyword favorite. Strip any trailing/leading grail/callme flag words if present.
+      const cleanedTokens = isAddGrailCmd ? rawTokens : rawTokens.filter((t) => !isGrailFlag(t));
+      const keyword = cleanedTokens.join(' ').trim();
+
+      if (!keyword) {
+        return '❌ Please provide a car keyword name or Blinkit URL.';
+      }
+
+      if (isGrail) {
+        const added = store.addDynamicGrailKeyword(keyword);
+        if (!added.normalized) {
+          return '❌ Please provide a valid keyword.';
+        }
+        if (!added.added) {
+          return `ℹ️ <code>${escapeHtml(added.normalized)}</code> is already in your Grail favorites.`;
+        }
+        return [
+          `🚨 <b>Added Grail Favorite (📞 CallMeBot Phone Call ON):</b> <code>${escapeHtml(added.normalized)}</code>`,
+          '• Priority: <b>GRAIL</b> (Will ring your phone via CallMeBot + send alert + auto-cart)',
+          '<i>Active on the very next poll and persisted across restarts. Use /favs to view or /delfav to remove.</i>',
+        ].join('\n');
+      }
+
+      const added = store.addDynamicWishlistKeyword(keyword);
       if (!added.normalized) {
         return '❌ Please provide a keyword or Blinkit URL.';
       }
@@ -221,7 +259,7 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
       }
       return [
         `🔥 <b>Added Wishlist Favorite (No Grail Call):</b> <code>${escapeHtml(added.normalized)}</code>`,
-        '• Priority: <b>WISHLIST</b> (triggers Wishlist alerts & Cart Threshold without ringing CallMeBot)',
+        '• Priority: <b>WISHLIST</b> (triggers alerts & auto-cart, won\'t ring CallMeBot)',
         '<i>Active on the very next poll and persisted across restarts. Use /favs to view or /delfav to remove.</i>',
       ].join('\n');
     }
@@ -235,33 +273,46 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
       if (!res.removed) {
         return `❌ No Telegram-added favorite matched <code>${escapeHtml(argText)}</code>. Run /favs to list removable items.`;
       }
-      const kindLabel = res.kind === 'pinned' ? 'Pinned Listing' : 'Wishlist keyword';
+      const kindLabel =
+        res.kind === 'grail'
+          ? 'Grail keyword'
+          : res.kind === 'pinned'
+            ? 'Pinned Listing'
+            : 'Wishlist keyword';
       return `🗑️ Removed ${kindLabel}: <b>${escapeHtml(res.label ?? argText)}</b>`;
     }
 
     case '/favs': {
-      const keywords = store.getDynamicWishlistKeywords();
+      const grailKeywords = store.getDynamicGrailKeywords();
+      const wishlistKeywords = store.getDynamicWishlistKeywords();
       const pinned = store.getDynamicPinnedListings();
-      if (keywords.length === 0 && pinned.length === 0) {
+      if (grailKeywords.length === 0 && wishlistKeywords.length === 0 && pinned.length === 0) {
         return (
           '🔥 <b>No Telegram-added favorites yet.</b>\n' +
-          'Add one without Grail voice calls:\n' +
-          '• <code>/addfav porsche 911</code>\n' +
-          '• <code>/addfav https://blinkit.com/prn/.../prid/123456 fastbuy 549</code>\n' +
-          `<i>(Static config.json still tracks ${config.filter.wishlistKeywords.length} wishlist keyword(s) and ${config.search.pinnedListings.filter((p) => p.enabled).length} enabled pinned listing(s).)</i>`
+          'Add one from Telegram:\n' +
+          '• <code>/addfav porsche 911</code> — Wishlist alert (no call)\n' +
+          '• <code>/addfav skyline r34 callme</code> — Grail (📞 phone call)\n' +
+          '• <code>/addgrail supra mk4</code> — Grail shortcut (📞 phone call)\n' +
+          '• <code>/addfav https://blinkit.com/prn/... fastbuy 549</code>\n' +
+          `<i>(Static config.json tracks ${config.filter.grailKeywords.length} grail(s), ${config.filter.wishlistKeywords.length} wishlist(s), and ${config.search.pinnedListings.filter((p) => p.enabled).length} pinned.)</i>`
         );
       }
 
-      const lines = ['🔥 <b>Telegram-Added Wishlist Favorites (No Grail Call)</b>'];
+      const lines = ['🔥 <b>Telegram-Added Favorites</b>'];
       let idx = 1;
-      for (const kw of keywords) {
+      for (const kw of grailKeywords) {
+        lines.push(`${idx}. 🚨 Keyword: <code>${escapeHtml(kw)}</code> (GRAIL · 📞 Phone Call ON)`);
+        idx += 1;
+      }
+      for (const kw of wishlistKeywords) {
         lines.push(`${idx}. 🏷️ Keyword: <code>${escapeHtml(kw)}</code> (WISHLIST)`);
         idx += 1;
       }
       for (const p of pinned) {
         const fb = p.fastBuy ? ' · Fast-Buy ON' : '';
+        const callTag = p.priority === 'GRAIL' ? ' · 📞 Phone Call ON' : '';
         lines.push(
-          `${idx}. 📌 <a href="${escapeHtml(p.url)}">${escapeHtml(p.label)}</a> — ${escapeHtml(p.priority)} · max ₹${p.maxPriceInr}${fb}`
+          `${idx}. 📌 <a href="${escapeHtml(p.url)}">${escapeHtml(p.label)}</a> — <b>${escapeHtml(p.priority)}</b>${callTag} · max ₹${p.maxPriceInr}${fb}`
         );
         idx += 1;
       }
@@ -282,8 +333,11 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
       const enabledLocs = config.locations
         .filter((l) => l.enabled)
         .map((l) => `${l.name}${l.autoCart ? ' 🛒' : ''}`);
-      const dynCount =
-        store.getDynamicWishlistKeywords().length + store.getDynamicPinnedListings().length;
+      const dynGrail = store.getDynamicGrailKeywords().length;
+      const dynWish = store.getDynamicWishlistKeywords().length;
+      const dynPinned = store.getDynamicPinnedListings().length;
+      const totalDyn = dynGrail + dynWish + dynPinned;
+      const favSummary = `${totalDyn} (${dynGrail} Grail 📞, ${dynWish + dynPinned} wishlist)`;
       const nowMs = (now ?? new Date()).getTime();
       const lastPollLabel = params.lastPollCompletedAt
         ? `${Math.max(0, Math.round((nowMs - params.lastPollCompletedAt.getTime()) / 1000))}s ago`
@@ -297,7 +351,7 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
         `Alert Threshold: <b>${escapeHtml(effectiveAlert)}</b>${alertOverrideNote}`,
         `Cart Threshold: <b>${escapeHtml(config.autoCart.minPriority)}</b> (dryRun: ${config.autoCart.dryRun ? 'ON' : 'OFF'})`,
         `Locations: ${enabledLocs.length > 0 ? escapeHtml(enabledLocs.join(', ')) : 'Default profile address'}`,
-        `Telegram Favs (non-Grail): <b>${dynCount}</b> (/favs)`,
+        `Telegram Favs: <b>${escapeHtml(favSummary)}</b> (/favs)`,
         `Active Cart Cycle: ${cycle.itemCount}/${config.autoCart.maxItemsPerCart} items · ₹${cycle.spendInr}/₹${config.autoCart.maxCartBudgetInr}` +
           (cycle.lockedAtCheckout ? ' 🔒 LOCKED AT CHECKOUT' : ''),
         `Daily Guardrail (${escapeHtml(daily.dateIst)} IST): ₹${daily.spendInr}/₹${config.autoCart.maxSpendPerDayInr} · ${daily.ordersPlaced}/${config.autoCart.fastBuy.maxOrdersPerDay} COD orders`,
@@ -309,8 +363,9 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
       return [
         '🤖 <b>BlinkitBot Commands</b>',
         '/status — View bot state, thresholds, Cart Cycle & Daily Guardrail',
-        '/addfav &lt;keyword | url [fastbuy] [maxPrice]&gt; — Add Wishlist fav car (no Grail call)',
-        '/favs — List Telegram-added Wishlist favorites',
+        '/addfav &lt;keyword | url [callme] [fastbuy] [price]&gt; — Add favorite car (add "callme" for phone call)',
+        '/addgrail &lt;keyword | url [fastbuy] [price]&gt; — Add Grail car (📞 CallMeBot phone call ON)',
+        '/favs — List Telegram-added favorites with call status',
         '/delfav &lt;number | keyword | url&gt; — Remove a Telegram-added favorite',
         '/wishlist — Set Alert Threshold to WISHLIST (Wishlist + Grail)',
         '/grail — Set Alert Threshold to GRAIL only',
@@ -318,7 +373,8 @@ export function handleTelegramCommand(params: HandleCommandParams): string | nul
         '/reset — Revert Alert Threshold back to config.json default',
         '/pause — Pause polling across all Locations',
         '/resume — Resume polling & start a fresh Cart Cycle',
-        '/locations — List configured Locations and autoCart gates',
+        '/locations — List configured delivery locations',
+        '/help — Show this help menu',
       ].join('\n');
     }
   }

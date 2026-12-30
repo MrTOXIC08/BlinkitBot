@@ -394,5 +394,66 @@ describe('handleTelegramCommand — auth, Alert Threshold scoping, and persisted
     });
     expect(del2).toContain('Removed Pinned Listing');
     expect(reloaded.getDynamicPinnedListings()).toHaveLength(0);
+
+    // 5. Add Grail favorite with phone call via /addgrail and /addfav ... callme
+    const addGrailReply = handleTelegramCommand({
+      chatId: '123456',
+      authorizedChatId: '123456',
+      text: '/addgrail skyline r34',
+      store: reloaded,
+      config: cfg,
+    });
+    expect(addGrailReply).toContain('CallMeBot Phone Call ON');
+    expect(addGrailReply).toContain('GRAIL');
+    expect(addGrailReply).toContain('skyline r34');
+
+    const addCallmeReply = handleTelegramCommand({
+      chatId: '123456',
+      authorizedChatId: '123456',
+      text: '/addfav supra mk4 callme',
+      store: reloaded,
+      config: cfg,
+    });
+    expect(addCallmeReply).toContain('CallMeBot Phone Call ON');
+    expect(addCallmeReply).toContain('GRAIL');
+    expect(addCallmeReply).toContain('supra mk4');
+
+    // Verify classification as GRAIL
+    const grailEffective = reloaded.getEffectiveConfig(cfg);
+    const skylineClass = classifyProduct(
+      {
+        id: '201',
+        name: 'Hot Wheels Nissan Skyline R34 GT-R',
+        priceInr: 179,
+        inStock: true,
+        url: 'https://blinkit.com/prn/skyline/prid/201',
+        source: 'network',
+      },
+      grailEffective
+    );
+    expect(skylineClass.matched).toBe(true);
+    expect(skylineClass.priority).toBe('GRAIL');
+
+    const favsGrailReply = handleTelegramCommand({
+      chatId: '123456',
+      authorizedChatId: '123456',
+      text: '/favs',
+      store: reloaded,
+      config: cfg,
+    });
+    expect(favsGrailReply).toContain('Phone Call ON');
+    expect(favsGrailReply).toContain('skyline r34');
+    expect(favsGrailReply).toContain('supra mk4');
+
+    // Remove grail favorite
+    const delGrail = handleTelegramCommand({
+      chatId: '123456',
+      authorizedChatId: '123456',
+      text: '/delfav 1',
+      store: reloaded,
+      config: cfg,
+    });
+    expect(delGrail).toContain('Removed Grail keyword');
+    expect(reloaded.getDynamicGrailKeywords()).toHaveLength(1);
   });
 });

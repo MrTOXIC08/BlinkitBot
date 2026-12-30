@@ -100,6 +100,7 @@ export interface PersistedState {
   items: Record<string, TrackedItemState>;
   runtimeOverrides: RuntimeOverrides;
   dynamicWishlistKeywords: string[];
+  dynamicGrailKeywords?: string[];
   dynamicPinnedListings: PinnedListing[];
   activeCartCycle: CartCycleState;
   dailyGuardrail: DailyGuardrailState;
